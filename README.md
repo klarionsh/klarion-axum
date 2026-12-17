@@ -1,15 +1,6 @@
 # klarion-axum
 
-Official Rust and Axum 0.8 middleware SDK for **Klarion Guard Cloud** (`https://klarion.sh`) and **Klarion Self-Hosted Enterprise**.
-
-Protects Rust web services against autonomous AI pentest agents, credential-stuffing fleets, SSRF/SQLi/prototype-pollution probes and stolen canary token replay with sub-millisecond overhead.
-
-## Features
-
-- **Anti-AI-Agent telemetry parity**: deterministic JA4H fingerprinting, missing-browser-header signals, `kg_canary_*` honeytoken forwarding and bounded structural head/tail request sampling for server-side analysis.
-- **Cryptographic gateway channel**: per-request HMAC-SHA256 signing (`X-Guard-Time`, `X-Guard-Nonce` and `X-Guard-Signature`) plus constant-time `v1` response MAC verification (`X-Guard-Response-Mac`).
-- **Hardened HTTP parsing**: rightmost valid `X-Forwarded-For` extraction behind `trust_proxy_headers`, safe-to-unsafe method-override smuggling detection and UTF-8 char-boundary truncation.
-- **Fail-open by default**: strict 150 ms gateway budget with optional `fail_closed` mode for high-security endpoints.
+Rust client and Axum 0.8 middleware for [Klarion Guard](https://klarion.sh).
 
 ## Install
 
@@ -17,7 +8,7 @@ Protects Rust web services against autonomous AI pentest agents, credential-stuf
 cargo add klarion-axum
 ```
 
-## Axum 0.8 Quick Start
+## Usage
 
 ```rust
 use axum::{middleware, routing::get, Router};
@@ -32,7 +23,7 @@ async fn main() {
     );
     cfg.trust_proxy_headers = true;
 
-    let client = KlarionClient::new(cfg).expect("valid Klarion config");
+    let client = KlarionClient::new(cfg).expect("valid config");
 
     let app = Router::new()
         .route("/api/profile", get(|| async { "ok" }))
@@ -50,7 +41,7 @@ async fn main() {
 
 ## Passing Verified User Identities
 
-If an upstream authentication layer verifies a session, insert `klarion_axum::VerifiedIdentity` into request extensions so Klarion can apply per-account protections and step-up checks:
+If an upstream auth layer verifies a session, insert `klarion_axum::VerifiedIdentity` into request extensions so Klarion can apply per-account limits and step-up rules:
 
 ```rust
 req.extensions_mut().insert(klarion_axum::VerifiedIdentity {
@@ -59,6 +50,10 @@ req.extensions_mut().insert(klarion_axum::VerifiedIdentity {
     session: Some(session_hash),
 });
 ```
+
+## Defaults
+
+Requests are signed with HMAC-SHA256 and responses are checked in constant time via `X-Guard-Response-Mac` (`v1`). Timeouts default to 150 ms and fail open unless `fail_closed` is set to `true`.
 
 ## License
 
