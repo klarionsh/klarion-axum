@@ -72,14 +72,17 @@ fn helpers_and_hardening() {
         Some("kg_canary_deadbeef")
     );
 
-    let padded = format!("{} target=http://100.100.\u{200b}100.200/latest/", "x".repeat(100_000));
+    let padded = format!("HEAD_START {} TAIL_END_PAYLOAD", "x".repeat(100_000));
     let mut auth_hdrs = HeaderMap::new();
     auth_hdrs.insert(
         header::AUTHORIZATION,
-        HeaderValue::from_static("Bearer eyJhbGciOiJub25lIn0.e30."),
+        HeaderValue::from_static("Bearer eyJhbGciOiJub25lIn0.SECRET_CLAIMS.SIG"),
     );
     let sample = extract_probe_sample(Some("foo=1"), &auth_hdrs, &padded).unwrap();
-    assert!(sample.contains("100.100.100.200"));
+    assert!(sample.contains("HEAD_START"));
+    assert!(sample.contains("TAIL_END_PAYLOAD"));
+    assert!(sample.contains("Bearer eyJhbGciOiJub25lIn0."));
+    assert!(!sample.contains("SECRET_CLAIMS"));
     assert!(sample.len() <= 1024);
 }
 

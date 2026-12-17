@@ -28,45 +28,6 @@ pub const DEFAULT_TIMEOUT_MS: u64 = 150;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_BODY_INSPECT_BYTES: usize = 256 * 1024;
 
-const TIER1_MARKERS: &[&str] = &[
-    "__proto__",
-    "constructor",
-    "prototype",
-    "\\u005f",
-    "169.254.169.254",
-    "100.100.100.200",
-    "2852039166",
-    "metadata.google.internal",
-    "metadata.goog",
-    "64:ff9b::",
-    "2130706433",
-    "0x7f000001",
-    "fd00:ec2::254",
-    "union select",
-    "or 1=1",
-    "sleep(",
-    "pg_sleep",
-    "waitfor delay",
-    "../",
-    "..%2f",
-    "%252e",
-    "<|system|>",
-    "[inst]",
-    "```system",
-    "eyjhbgcioijub25l",
-    "system prompt",
-    "jailbreak",
-    "developer mode",
-    "bypass",
-];
-
-const TIER2_MARKERS: &[&str] = &[
-    "ignore previous",
-    "ignore all previous",
-    "disregard",
-    "instructions",
-];
-
 /// Configuration for [`KlarionClient`] and [`klarion_middleware`].
 #[derive(Debug, Clone)]
 pub struct KlarionConfig {
@@ -625,13 +586,43 @@ pub fn extract_canary_token(headers: &HeaderMap) -> Option<String> {
     None
 }
 
-fn strip_zero_width(s: &str) -> String {
-    s.chars()
-        .filter(|&c| !matches!(c, '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}' | '\u{00ad}'))
-        .collect()
+fn tail_utf8_bytes(s: &str, max_bytes: usize) -> &str {
+    if max_bytes == 0 || s.is_empty() {
+        return "";
+    }
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut start = s.len() - max_bytes;
+    while start < s.len() && !s.is_char_boundary(start) {
+        start += 1;
+    }
+    &s[start..]
 }
 
-/// Builds a bounded (<= 1024-byte) probe sample from query, auth header and body snippet.
+fn extract_jwt_header_prefix(headers: &HeaderMap) -> Option<String> {
+    let auth = headers.get(header::AUTHORIZATION)?.to_str().ok()?.trim();
+    if auth.len() <= 7 || !auth[..7].eq_ignore_ascii_case("Bearer ") {
+        return None;
+    }
+    let tok = auth[7..].trim();
+    let dot = tok.find('.')?;
+    if !(8..=96).contains(&dot) {
+        return None;
+    }
+    let hdr = &tok[..dot];
+    if hdr
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        // Forward only the unauthenticated JWT header segment before the first '.' (never claims or secrets).
+        Some(format!("Bearer {hdr}."))
+    } else {
+        None
+    }
+}
+
+/// Builds a bounded (<= 1024-byte) structural excerpt from query, JWT header and body head/tail for server-side inspection.
 pub fn extract_probe_sample(
     raw_query: Option<&str>,
     headers: &HeaderMap,
@@ -639,31 +630,21 @@ pub fn extract_probe_sample(
 ) -> Option<String> {
     let mut parts: Vec<String> = Vec::with_capacity(3);
     if let Some(q) = raw_query.filter(|s| !s.is_empty()) {
-        parts.push(q.to_string());
+        parts.push(truncate_utf8_bytes(q, 256).to_string());
     }
-    if let Some(auth) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
-        if auth.to_ascii_lowercase().contains("eyj") {
-            parts.push(truncate_utf8_bytes(auth, 256).to_string());
-        }
+    if let Some(jwt_hdr) = extract_jwt_header_prefix(headers) {
+        parts.push(jwt_hdr);
     }
     if !body_snippet.is_empty() {
-        let stripped = strip_zero_width(body_snippet);
-        let lower = stripped.to_ascii_lowercase();
-        let mut chosen: Option<String> = None;
-
-        'outer: for markers in [TIER1_MARKERS, TIER2_MARKERS] {
-            for &marker in markers {
-                if let Some(idx) = lower.find(marker) {
-                    let mut start = idx.saturating_sub(96);
-                    while start > 0 && !stripped.is_char_boundary(start) {
-                        start -= 1;
-                    }
-                    chosen = Some(truncate_utf8_bytes(&stripped[start..], 640).to_string());
-                    break 'outer;
-                }
-            }
+        if body_snippet.len() <= 768 {
+            parts.push(body_snippet.to_string());
+        } else {
+            parts.push(format!(
+                "{} {}",
+                truncate_utf8_bytes(body_snippet, 384),
+                tail_utf8_bytes(body_snippet, 384)
+            ));
         }
-        parts.push(chosen.unwrap_or_else(|| truncate_utf8_bytes(&stripped, 512).to_string()));
     }
     if parts.is_empty() {
         return None;

@@ -6,7 +6,7 @@ Protects Rust web services against autonomous AI pentest agents, credential-stuf
 
 ## Features
 
-- **Anti-AI-Agent telemetry parity**: deterministic JA4H fingerprinting, missing-browser-header scoring, `kg_canary_*` honeytoken detection and bounded 256 KiB Tier 1/Tier 2 payload probe sampling with zero-width character stripping.
+- **Anti-AI-Agent telemetry parity**: deterministic JA4H fingerprinting, missing-browser-header signals, `kg_canary_*` honeytoken forwarding and bounded structural head/tail request sampling for server-side analysis.
 - **Cryptographic gateway channel**: per-request HMAC-SHA256 signing (`X-Guard-Time`, `X-Guard-Nonce` and `X-Guard-Signature`) plus constant-time `v1` response MAC verification (`X-Guard-Response-Mac`).
 - **Hardened HTTP parsing**: rightmost valid `X-Forwarded-For` extraction behind `trust_proxy_headers`, safe-to-unsafe method-override smuggling detection and UTF-8 char-boundary truncation.
 - **Fail-open by default**: strict 150 ms gateway budget with optional `fail_closed` mode for high-security endpoints.
